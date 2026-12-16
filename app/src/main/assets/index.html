@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D 電梯材質設定器 — Android App</title>
+  <style>
+    :root {
+      --bg: #0d1017;
+      --surface: #151923;
+      --surface-2: #1d2331;
+      --border: #2c3447;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-fg: #ffffff;
+      --success: #22c55e;
+      --gold: #e5c384;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    .app { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; }
+
+    /* Header */
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--border);
+      flex-shrink: 0; z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .brand-icon {
+      width: 28px; height: 28px; border-radius: 7px; background: var(--primary);
+      color: #fff; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .brand-title { font-size: 13px; font-weight: 700; white-space: nowrap; }
+    .scroll-row {
+      display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none;
+    }
+    .scroll-row::-webkit-scrollbar { display: none; }
+
+    /* Buttons */
+    button {
+      font-family: inherit; font-size: 12px; font-weight: 500;
+      color: var(--text); background: var(--bg); border: 1px solid var(--border);
+      border-radius: 7px; padding: 5px 9px; cursor: pointer; white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    button:active { opacity: 0.85; }
+    button.active, button.btn-primary {
+      background: var(--primary); border-color: var(--primary); color: var(--primary-fg);
+    }
+
+    /* Main Workspace */
+    .workspace { display: flex; flex: 1; min-height: 0; position: relative; overflow: hidden; }
+    .viewport { flex: 1; position: relative; min-width: 0; min-height: 0; background: #10131b; overflow: hidden; }
+    canvas#glCanvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+    /* Floating Overlays */
+    .floating-top {
+      position: absolute; top: 8px; left: 8px; right: 8px; z-index: 10;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      pointer-events: none;
+    }
+    .pill-bar {
+      pointer-events: auto; display: flex; align-items: center; gap: 4px;
+      background: rgba(21, 25, 35, 0.88); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 10px; padding: 4px;
+      overflow-x: auto; max-width: 100%; scrollbar-width: none;
+    }
+    .pill-bar::-webkit-scrollbar { display: none; }
+
+    .door-readout {
+      pointer-events: auto; background: rgba(21, 25, 35, 0.88); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px;
+      font-size: 11px; line-height: 1.45; color: var(--muted); flex-shrink: 0;
+    }
+    .door-readout b { color: var(--gold); font-weight: 600; }
+
+    .floating-bottom {
+      position: absolute; bottom: 8px; left: 8px; right: 8px; z-index: 10;
+      display: flex; justify-content: center; pointer-events: none;
+    }
+    .door-controls {
+      pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
+      background: rgba(21, 25, 35, 0.90); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 12px; padding: 6px 10px;
+    }
+    .slider-wrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    input[type="range"] { width: 92px; accent-color: var(--primary); }
+
+    /* Virtual Joystick for Mobile First-Person Walk Mode */
+    .joystick-zone {
+      position: absolute; left: 18px; bottom: 68px; width: 116px; height: 116px;
+      border-radius: 50%; background: rgba(21, 25, 35, 0.55); border: 2px solid rgba(148, 163, 184, 0.45);
+      z-index: 12; touch-action: none; display: none; align-items: center; justify-content: center;
+    }
+    .joystick-zone.visible { display: flex; }
+    .joystick-knob {
+      width: 46px; height: 46px; border-radius: 50%;
+      background: rgba(59, 130, 246, 0.82); border: 2px solid #fff;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.45); pointer-events: none;
+      transform: translate(0px, 0px);
+    }
+    .walk-hint {
+      position: absolute; left: 18px; bottom: 190px; z-index: 12; display: none;
+      background: rgba(21, 25, 35, 0.8); border: 1px solid var(--border);
+      padding: 4px 8px; border-radius: 6px; font-size: 11px; color: var(--muted); pointer-events: none;
+    }
+    .walk-hint.visible { display: block; }
+
+    /* Sidebar Configurator */
+    aside#panel {
+      width: 320px; flex-shrink: 0; background: var(--surface); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; min-height: 0; z-index: 25;
+      transition: transform 0.2s ease;
+    }
+    .panel-section { padding: 9px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .sec-title { font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 6px; display: flex; justify-content: space-between; }
+    .sec-sub { font-size: 11px; color: var(--muted); font-weight: 400; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .ctx-box { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+    .ctx-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; font-size: 12px; color: var(--muted); }
+    .swatch-grid {
+      flex: 1; overflow-y: auto; padding: 8px 10px 14px;
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; align-content: start;
+    }
+    .swatch-card {
+      text-align: left; padding: 5px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--bg); display: flex; flex-direction: column; gap: 5px;
+    }
+    .swatch-card.active { border-color: var(--primary); background: var(--surface-2); box-shadow: 0 0 0 1px var(--primary); }
+    .swatch-img-wrap { width: 100%; height: 48px; border-radius: 6px; overflow: hidden; position: relative; border: 1px solid rgba(255,255,255,0.08); }
+    .swatch-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .swatch-badge {
+      position: absolute; top: 3px; right: 3px; background: var(--primary); color: #fff;
+      font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px;
+    }
+    .swatch-name { font-size: 12px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .swatch-en { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Modal */
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 50;
+      display: none; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      width: 100%; max-width: 460px; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-hd { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .modal-bd { padding: 10px 14px; overflow-y: auto; flex: 1; font-size: 12px; }
+    .spec-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    .spec-k { color: var(--muted); }
+    .spec-v { font-weight: 600; text-align: right; }
+
+    /* Mobile Drawer Collapse for narrow screens */
+    #btnPanelToggle { display: none; }
+    @media (max-width: 820px) {
+      #btnPanelToggle { display: inline-block; }
+      .door-readout { display: none; }
+      aside#panel {
+        position: absolute; top: 0; right: 0; bottom: 0; width: 300px; max-width: 86vw;
+        transform: translateX(100%); box-shadow: -8px 0 24px rgba(0,0,0,0.5);
+      }
+      aside#panel.open { transform: translateX(0); }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="brand-icon">3D</div>
+      <div class="brand-title">電梯材質設定器</div>
+    </div>
+
+    <div class="scroll-row" id="presetBar">
+      <button data-preset="otis" class="preset-btn">Otis</button>
+      <button data-preset="kone" class="preset-btn">KONE DX</button>
+      <button data-preset="schindler" class="preset-btn">Schindler</button>
+      <button data-preset="tke" class="preset-btn">TKE EOX</button>
+    </div>
+
+    <div class="scroll-row">
+      <button id="btnWalkMode">第一人稱漫遊</button>
+      <button id="btnSpec">規格表</button>
+      <button id="btnPanelToggle" class="btn-primary">換材質</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <main class="viewport">
+      <canvas id="glCanvas"></canvas>
+
+      <div class="floating-top">
+        <div class="pill-bar" id="viewBar">
+          <button data-view="lobby" class="view-btn">大廳外門</button>
+          <button data-view="doorDetail" class="view-btn">內外門特寫</button>
+          <button data-view="interior" class="view-btn">車廂內部</button>
+          <button data-view="innerDoor" class="view-btn">車廂看內門</button>
+          <button data-view="cutaway" class="view-btn">剖面全景</button>
+        </div>
+
+        <div class="door-readout">
+          外門：<b id="badgeOuter">-</b><br>
+          門框：<b id="badgeFrame">-</b><br>
+          內門：<b id="badgeInner">-</b>
+        </div>
+      </div>
+
+      <!-- Mobile First-Person Virtual Joystick -->
+      <div class="walk-hint" id="walkHint">左下搖桿走動 • 右半畫面轉視角</div>
+      <div class="joystick-zone" id="joystickZone">
+        <div class="joystick-knob" id="joystickKnob"></div>
+      </div>
+
+      <div class="floating-bottom">
+        <div class="door-controls">
+          <button id="btnDoorClose">關門</button>
+          <button id="btnDoorHalf">半開看雙門</button>
+          <button id="btnDoorOpen">全開</button>
+          <button id="btnDoorAuto">自動</button>
+          <div class="slider-wrap">
+            <input id="doorSlider" type="range" min="0" max="100" value="42" />
+            <span id="doorPct">42%</span>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <aside id="panel">
+      <div class="panel-section">
+        <div class="sec-title">
+          <span>門組系統（內外門獨立材質）</span>
+          <button id="btnClosePanel" style="padding:2px 7px;font-size:11px;">收合</button>
+        </div>
+        <div class="grid-3">
+          <button data-part="outerDoor" class="part-btn">外門（廳門）</button>
+          <button data-part="doorFrame" class="part-btn">門框（門套）</button>
+          <button data-part="innerDoor" class="part-btn">內門（轎門）</button>
+        </div>
+        <div class="sec-title" style="margin-top:8px;"><span>車廂裝潢與配件</span></div>
+        <div class="grid-3">
+          <button data-part="sideWalls" class="part-btn">車廂側牆</button>
+          <button data-part="rearWall" class="part-btn">車廂後牆</button>
+          <button data-part="floor" class="part-btn">車廂地板</button>
+          <button data-part="ceiling" class="part-btn">天花板</button>
+          <button data-part="handrail" class="part-btn">扶手踢腳</button>
+          <button data-part="cop" class="part-btn">操作面板</button>
+        </div>
+      </div>
+
+      <div class="panel-section" style="background:rgba(13,16,23,0.45);">
+        <div id="partTitle" style="font-size:13px;font-weight:700;">外門（廳門）</div>
+        <div id="partMatLabel" style="font-size:11px;color:var(--muted);margin-top:2px;">目前材質：-</div>
+        <div id="ctxBox" class="ctx-box"></div>
+      </div>
+
+      <div class="panel-section" style="padding:6px 10px;">
+        <div class="scroll-row" id="catTabs">
+          <button data-cat="all" class="cat-btn">全部</button>
+          <button data-cat="metal" class="cat-btn">金屬鍍鈦</button>
+          <button data-cat="paint" class="cat-btn">烤漆飾板</button>
+          <button data-cat="wood" class="cat-btn">木紋飾面</button>
+          <button data-cat="stone" class="cat-btn">石材地板</button>
+        </div>
+      </div>
+
+      <div id="swatchGrid" class="swatch-grid"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- Spec Modal -->
+<div class="modal-bg" id="specModal">
+  <div class="modal-card">
+    <div class="modal-hd">
+      <strong style="font-size:13px;">電梯材質配置規格清單</strong>
+      <button id="btnCloseSpec">關閉</button>
+    </div>
+    <div class="modal-bd" id="specList"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const MATERIALS = [
+    { id: 'ss_hairline', name: '髮絲紋不鏽鋼', en: 'Hairline SS 304', cat: 'metal', type: 'brushed', base: [208,212,218], accent: [176,182,190], metalness: 0.90, roughness: 0.28, bump: 0.45 },
+    { id: 'ss_mirror', name: '8K 鏡面不鏽鋼', en: 'Mirror 8K SS', cat: 'metal', type: 'mirror', base: [228,232,238], accent: [215,222,230], metalness: 0.98, roughness: 0.05, bump: 0.04 },
+    { id: 'ss_linen', name: '亞麻壓花不鏽鋼', en: 'Linen Embossed', cat: 'metal', type: 'linen', base: [195,200,206], accent: [152,158,166], metalness: 0.88, roughness: 0.34, bump: 0.85 },
+    { id: 'ss_etched', name: '幾何蝕刻不鏽鋼', en: 'Etched Geometric', cat: 'metal', type: 'etched', base: [204,208,214], accent: [148,154,164], metalness: 0.92, roughness: 0.24, bump: 0.80 },
+    { id: 'pvd_black', name: '黑鈦拉絲', en: 'PVD Titanium Black', cat: 'metal', type: 'brushed', base: [44,47,54], accent: [28,30,36], metalness: 0.92, roughness: 0.26, bump: 0.45 },
+    { id: 'pvd_champagne', name: '香檳金拉絲', en: 'PVD Champagne Gold', cat: 'metal', type: 'brushed', base: [214,190,146], accent: [180,154,110], metalness: 0.92, roughness: 0.24, bump: 0.45 },
+    { id: 'pvd_rosegold', name: '玫瑰金拉絲', en: 'PVD Rose Gold', cat: 'metal', type: 'brushed', base: [212,162,144], accent: [176,126,108], metalness: 0.92, roughness: 0.22, bump: 0.42 },
+    { id: 'pvd_bronze', name: '古銅拉絲', en: 'Antique Bronze', cat: 'metal', type: 'brushed', base: [122,92,68], accent: [88,64,46], metalness: 0.88, roughness: 0.30, bump: 0.50 },
+    { id: 'paint_nordic_white', name: '北歐霧白烤漆', en: 'Nordic Matte White', cat: 'paint', type: 'matte', base: [236,235,230], accent: [224,222,216], metalness: 0.06, roughness: 0.52, bump: 0.14 },
+    { id: 'paint_graphite', name: '石墨灰烤漆', en: 'Graphite Powder Coat', cat: 'paint', type: 'matte', base: [64,68,76], accent: [52,56,63], metalness: 0.15, roughness: 0.48, bump: 0.18 },
+    { id: 'paint_slate_blue', name: '霧霾藍飾板', en: 'Nordic Slate Blue', cat: 'paint', type: 'matte', base: [74,96,118], accent: [60,80,100], metalness: 0.10, roughness: 0.46, bump: 0.16 },
+    { id: 'paint_warm_sand', name: '暖砂米飾板', en: 'Warm Sand Laminate', cat: 'paint', type: 'matte', base: [204,190,170], accent: [188,174,152], metalness: 0.05, roughness: 0.56, bump: 0.20 },
+    { id: 'wood_walnut', name: '美國深胡桃木', en: 'American Walnut', cat: 'wood', type: 'wood', base: [110,74,48], accent: [66,40,24], metalness: 0.04, roughness: 0.46, bump: 0.55 },
+    { id: 'wood_oak', name: '北歐淺橡木', en: 'Nordic Natural Oak', cat: 'wood', type: 'wood', base: [194,162,122], accent: [152,118,82], metalness: 0.04, roughness: 0.50, bump: 0.50 },
+    { id: 'wood_smoked', name: '煙燻深橡木', en: 'Smoked Dark Oak', cat: 'wood', type: 'wood', base: [76,62,52], accent: [46,36,30], metalness: 0.05, roughness: 0.48, bump: 0.55 },
+    { id: 'stone_carrara', name: '卡拉拉白大理石', en: 'Carrara Marble', cat: 'stone', type: 'marble', base: [236,236,234], accent: [152,158,168], metalness: 0.06, roughness: 0.16, bump: 0.18 },
+    { id: 'stone_nero', name: '黑金花大理石', en: 'Nero Marquina', cat: 'stone', type: 'marble', base: [34,36,40], accent: [198,172,118], metalness: 0.08, roughness: 0.14, bump: 0.18 },
+    { id: 'stone_terrazzo', name: '現代水磨石', en: 'Architectural Terrazzo', cat: 'stone', type: 'terrazzo', base: [206,202,194], accent: [96,98,102], metalness: 0.05, roughness: 0.30, bump: 0.25 },
+    { id: 'stone_granite', name: '深灰花崗岩', en: 'Dark Speckled Granite', cat: 'stone', type: 'granite', base: [62,65,70], accent: [128,132,138], metalness: 0.08, roughness: 0.26, bump: 0.32 },
+    { id: 'floor_rubber', name: '商用防滑橡膠', en: 'Studded Rubber', cat: 'stone', type: 'rubber', base: [50,54,60], accent: [34,37,42], metalness: 0.04, roughness: 0.68, bump: 0.90 }
+  ];
+  const MAT_MAP = Object.fromEntries(MATERIALS.map(m => [m.id, m]));
+
+  const PARTS = {
+    outerDoor: { label: '外門（廳門 Landing Door）' },
+    doorFrame: { label: '門框／門套（Door Frame）' },
+    innerDoor: { label: '內門（轎門 Car Door）' },
+    sideWalls: { label: '車廂側牆（Side Walls）' },
+    rearWall:  { label: '車廂後牆（Rear Wall）' },
+    floor:     { label: '車廂地板（Flooring）' },
+    ceiling:   { label: '天花板與燈光（Ceiling）' },
+    handrail:  { label: '扶手與踢腳（Handrail）' },
+    cop:       { label: '操作面板（COP / LOP）' }
+  };
+
+  const PRESETS = {
+    otis: {
+      name: 'Otis Ambiance',
+      materials: { outerDoor:'pvd_champagne', doorFrame:'pvd_bronze', innerDoor:'ss_hairline', sideWalls:'wood_walnut', rearWall:'paint_warm_sand', floor:'stone_terrazzo', ceiling:'pvd_bronze', handrail:'pvd_champagne', cop:'pvd_black' },
+      options: { outerVision:false, innerVision:false, mirror:'half', cornerLights:true, ceilingStyle:'cove', lightTemp:'3000k', handrailLayout:'rear' }
+    },
+    kone: {
+      name: 'KONE DX',
+      materials: { outerDoor:'pvd_black', doorFrame:'paint_nordic_white', innerDoor:'ss_hairline', sideWalls:'paint_nordic_white', rearWall:'wood_oak', floor:'stone_granite', ceiling:'paint_nordic_white', handrail:'pvd_black', cop:'pvd_black' },
+      options: { outerVision:true, innerVision:true, mirror:'full', cornerLights:true, ceilingStyle:'panel', lightTemp:'4000k', handrailLayout:'rear' }
+    },
+    schindler: {
+      name: 'Schindler Park Ave',
+      materials: { outerDoor:'ss_etched', doorFrame:'pvd_champagne', innerDoor:'pvd_rosegold', sideWalls:'wood_smoked', rearWall:'stone_carrara', floor:'stone_nero', ceiling:'pvd_black', handrail:'pvd_champagne', cop:'pvd_champagne' },
+      options: { outerVision:false, innerVision:false, mirror:'half', cornerLights:false, ceilingStyle:'downlights', lightTemp:'3000k', handrailLayout:'three' }
+    },
+    tke: {
+      name: 'TK Elevator EOX',
+      materials: { outerDoor:'ss_hairline', doorFrame:'paint_graphite', innerDoor:'ss_linen', sideWalls:'paint_graphite', rearWall:'paint_slate_blue', floor:'floor_rubber', ceiling:'ss_hairline', handrail:'ss_hairline', cop:'pvd_black' },
+      options: { outerVision:true, innerVision:true, mirror:'half', cornerLights:true, ceilingStyle:'linear', lightTemp:'6000k', handrailLayout:'three' }
+    }
+  };
+
+  const LIGHT_TEMPS = {
+    '3000k': { label: '3000K 暖白', color: [1.0, 0.89, 0.74], emissive: [1.0, 0.92, 0.78] },
+    '4000k': { label: '4000K 自然白', color: [0.98, 0.98, 0.96], emissive: [1.0, 1.0, 0.98] },
+    '6000k': { label: '6000K 冷白', color: [0.86, 0.93, 1.0], emissive: [0.88, 0.96, 1.0] }
+  };
+
+  const state = {
+    preset: 'otis', part: 'outerDoor', cat: 'all',
+    walkMode: false, cutaway: false,
+    doorTarget: 0.42, doorCurrent: 0.42, doorAuto: false, doorAutoPhase: 0,
+    flashPart: null, flashTimer: 0,
+    materials: { ...PRESETS.otis.materials },
+    options: { ...PRESETS.otis.options }
+  };
+
+  const V3 = {
+    sub: (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]],
+    scale: (a, s) => [a[0]*s, a[1]*s, a[2]*s],
+    dot: (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2],
+    cross: (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]],
+    norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0]/l, a[1]/l, a[2]/l]; },
+    lerp: (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t]
+  };
+  const M4 = {
+    identity: () => new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]),
+    perspective(fov, asp, n, f) {
+      const t = 1/Math.tan(fov/2), nf = 1/(n-f);
+      return new Float32Array([t/asp,0,0,0, 0,t,0,0, 0,0,(f+n)*nf,-1, 0,0,2*f*n*nf,0]);
+    },
+    lookAt(eye, target, up) {
+      const z = V3.norm(V3.sub(eye, target)), x = V3.norm(V3.cross(up, z)), y = V3.cross(z, x);
+      return new Float32Array([x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -V3.dot(x,eye),-V3.dot(y,eye),-V3.dot(z,eye),1]);
+    },
+    multiply(a, b) {
+      const o = new Float32Array(16);
+      for (let i=0;i<4;i++) for (let j=0;j<4;j++) o[j*4+i]=a[i]*b[j*4]+a[4+i]*b[j*4+1]+a[8+i]*b[j*4+2]+a[12+i]*b[j*4+3];
+      return o;
+    },
+    trs(p, ry, s) { const c=Math.cos(ry||0), sn=Math.sin(ry||0); return new Float32Array([c*s[0],0,-sn*s[0],0, 0,s[1],0,0, sn*s[2],0,c*s[2],0, p[0],p[1],p[2],1]); },
+    trsX(p, rx, s) { const c=Math.cos(rx||0), sn=Math.sin(rx||0); return new Float32Array([s[0],0,0,0, 0,c*s[1],sn*s[1],0, 0,-sn*s[2],c*s[2],0, p[0],p[1],p[2],1]); },
+    trsZ(p, rz, s) { const c=Math.cos(rz||0), sn=Math.sin(rz||0); return new Float32Array([c*s[0],sn*s[0],0,0, -sn*s[1],c*s[1],0,0, 0,0,s[2],0, p[0],p[1],p[2],1]); },
+    invert(m) {
+      const inv = new Float32Array(16);
+      inv[0]=m[5]*m[10]*m[15]-m[5]*m[11]*m[14]-m[9]*m[6]*m[15]+m[9]*m[7]*m[14]+m[13]*m[6]*m[11]-m[13]*m[7]*m[10];
+      inv[4]=-m[4]*m[10]*m[15]+m[4]*m[11]*m[14]+m[8]*m[6]*m[15]-m[8]*m[7]*m[14]-m[12]*m[6]*m[11]+m[12]*m[7]*m[10];
+      inv[8]=m[4]*m[9]*m[15]-m[4]*m[11]*m[13]-m[8]*m[5]*m[15]+m[8]*m[7]*m[13]+m[12]*m[5]*m[11]-m[12]*m[7]*m[9];
+      inv[12]=-m[4]*m[9]*m[14]+m[4]*m[10]*m[13]+m[8]*m[5]*m[14]-m[8]*m[6]*m[13]-m[12]*m[5]*m[10]+m[12]*m[6]*m[9];
+      inv[1]=-m[1]*m[10]*m[15]+m[1]*m[11]*m[14]+m[9]*m[2]*m[15]-m[9]*m[3]*m[14]-m[13]*m[2]*m[11]+m[13]*m[3]*m[10];
+      inv[5]=m[0]*m[10]*m[15]-m[0]*m[11]*m[14]-m[8]*m[2]*m[15]+m[8]*m[3]*m[14]+m[12]*m[2]*m[11]-m[12]*m[3]*m[10];
+      inv[9]=-m[0]*m[9]*m[15]+m[0]*m[11]*m[13]+m[8]*m[1]*m[15]-m[8]*m[3]*m[13]-m[12]*m[1]*m[11]+m[12]*m[3]*m[9];
+      inv[13]=m[0]*m[9]*m[14]-m[0]*m[10]*m[13]-m[8]*m[1]*m[14]+m[8]*m[2]*m[13]+m[12]*m[1]*m[10]-m[12]*m[2]*m[9];
+      inv[2]=m[1]*m[6]*m[15]-m[1]*m[7]*m[14]-m[5]*m[2]*m[15]+m[5]*m[3]*m[14]+m[13]*m[2]*m[7]-m[13]*m[3]*m[6];
+      inv[6]=-m[0]*m[6]*m[15]+m[0]*m[7]*m[14]+m[4]*m[2]*m[15]-m[4]*m[3]*m[14]-m[12]*m[2]*m[7]+m[12]*m[3]*m[6];
+      inv[10]=m[0]*m[5]*m[15]-m[0]*m[7]*m[13]-m[4]*m[1]*m[15]+m[4]*m[3]*m[13]+m[12]*m[1]*m[7]-m[12]*m[3]*m[5];
+      inv[14]=-m[0]*m[5]*m[14]+m[0]*m[6]*m[13]+m[4]*m[1]*m[14]-m[4]*m[2]*m[13]-m[12]*m[1]*m[6]+m[12]*m[2]*m[5];
+      inv[3]=-m[1]*m[6]*m[11]+m[1]*m[7]*m[10]+m[5]*m[2]*m[11]-m[5]*m[3]*m[10]-m[9]*m[2]*m[7]+m[9]*m[3]*m[6];
+      inv[7]=m[0]*m[6]*m[11]-m[0]*m[7]*m[10]-m[4]*m[2]*m[11]+m[4]*m[3]*m[10]+m[8]*m[2]*m[7]-m[8]*m[3]*m[6];
+      inv[11]=-m[0]*m[5]*m[11]+m[0]*m[7]*m[9]+m[4]*m[1]*m[11]-m[4]*m[3]*m[9]-m[8]*m[1]*m[7]+m[8]*m[3]*m[5];
+      inv[15]=m[0]*m[5]*m[10]-m[0]*m[6]*m[9]-m[4]*m[1]*m[10]+m[4]*m[2]*m[9]+m[8]*m[1]*m[6]-m[8]*m[2]*m[5];
+      let d = m[0]*inv[0]+m[1]*inv[4]+m[2]*inv[8]+m[3]*inv[12];
+      if (!d) return M4.identity();
+      d = 1/d; for (let i=0;i<16;i++) inv[i]*=d;
+      return inv;
+    }
+  };
+  function rayAABB(ro, rd, mn, mx) {
+    let tmin=-1e9, tmax=1e9;
+    for (let i=0;i<3;i++) {
+      const id = Math.abs(rd[i])>1e-8 ? 1/rd[i] : 1e8;
+      let t0=(mn[i]-ro[i])*id, t1=(mx[i]-ro[i])*id;
+      if (t0>t1) { const t=t0; t0=t1; t1=t; }
+      tmin=Math.max(tmin,t0); tmax=Math.min(tmax,t1);
+      if (tmax<tmin) return null;
+    }
+    return tmin>0.05 ? tmin : (tmax>0.05 ? tmax : null);
+  }
+
+  const canvas = document.getElementById('glCanvas');
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
+  if (!gl) { document.body.innerHTML = '<div style="padding:24px;color:#fff;">裝置不支援 WebGL2。</div>'; return; }
+
+  const VS = `#version 300 es
+  precision highp float;
+  layout(location=0) in vec3 aPos;
+  layout(location=1) in vec3 aNorm;
+  layout(location=2) in vec2 aUV;
+  layout(location=3) in vec3 aTan;
+  uniform mat4 uModel, uView, uProj;
+  uniform vec2 uUVScale;
+  out vec3 vWP, vN, vT;
+  out vec2 vUV;
+  void main() {
+    vec4 wp = uModel * vec4(aPos, 1.0);
+    vWP = wp.xyz;
+    vN = normalize(transpose(inverse(mat3(uModel))) * aNorm);
+    vT = normalize(mat3(uModel) * aTan);
+    vUV = aUV * uUVScale;
+    gl_Position = uProj * uView * wp;
+  }`;
+
+  const FS = `#version 300 es
+  precision highp float;
+  in vec3 vWP, vN, vT;
+  in vec2 vUV;
+  uniform sampler2D uAlb, uNR;
+  uniform vec3 uCam, uTint, uEm, uCarCol, uGlowCol;
+  uniform float uMet, uRgh, uBump, uOp, uHi, uGlowOn;
+  out vec4 outCol;
+  const float PI = 3.14159265;
+  float D_GGX(float nh, float r){ float a=r*r, a2=a*a, d=nh*nh*(a2-1.0)+1.0; return a2/(PI*d*d+0.0001); }
+  float G_S(float nv, float r){ float k=(r+1.0)*(r+1.0)/8.0; return nv/(nv*(1.0-k)+k+0.0001); }
+  vec3 F_S(float ct, vec3 F0){ return F0+(1.0-F0)*pow(clamp(1.0-ct,0.0,1.0),5.0); }
+  vec3 envRefl(vec3 R, float r, vec3 cc){
+    float y = clamp(R.y,-1.0,1.0);
+    vec3 env = y>0.0 ? mix(vec3(0.30,0.31,0.34), mix(vec3(0.56), cc*0.9, 0.55), pow(y,0.65))
+                     : mix(vec3(0.30,0.31,0.34), vec3(0.14,0.14,0.16), pow(-y,0.55));
+    float sh = mix(26.0, 2.0, r);
+    float c1 = exp(-sh*pow(R.y-0.85,2.0))*(0.5+0.5*cos(R.x*5.0));
+    float c2 = exp(-sh*pow(R.y-0.60,2.0))*exp(-sh*0.35*pow(R.z-0.6,2.0));
+    float s1 = exp(-sh*0.7*pow(abs(R.x)-0.72,2.0))*smoothstep(-0.3,0.8,R.y);
+    float l1 = exp(-sh*0.5*pow(R.z-0.85,2.0))*smoothstep(0.0,0.9,R.y);
+    env += cc*(c1*1.15+c2*0.75)*mix(1.0,0.35,r) + vec3(0.95,0.94,0.92)*(s1*0.45+l1*0.65)*mix(1.0,0.3,r);
+    return env;
+  }
+  vec3 ptLight(vec3 lp, vec3 lc, float li, vec3 P, vec3 N, vec3 V, vec3 alb, float m, float r, vec3 F0){
+    vec3 toL=lp-P; float d=length(toL); vec3 L=toL/max(d,0.001), H=normalize(V+L);
+    float att = li/(1.0+0.38*d+0.24*d*d);
+    float nl=max(dot(N,L),0.0), nv=max(dot(N,V),0.001), nh=max(dot(N,H),0.0), hv=max(dot(H,V),0.0);
+    vec3 F=F_S(hv,F0);
+    vec3 sp=(D_GGX(nh,r)*G_S(nv,r)*G_S(nl,r)*F)/max(4.0*nv*nl,0.001);
+    return ((vec3(1.0)-F)*(1.0-m)*alb/PI + sp)*lc*att*nl;
+  }
+  void main(){
+    vec4 ta=texture(uAlb,vUV), tn=texture(uNR,vUV);
+    vec3 alb=pow(ta.rgb*uTint, vec3(2.2));
+    float r=clamp(uRgh*mix(0.72,1.28,tn.a), 0.03, 0.96);
+    vec3 Nb=normalize(vN), T=normalize(vT-Nb*dot(Nb,vT)), B=cross(Nb,T);
+    vec3 mn=tn.rgb*2.0-1.0; mn.xy*=uBump;
+    vec3 N=normalize(T*mn.x+B*mn.y+Nb*mn.z);
+    vec3 V=normalize(uCam-vWP), R=reflect(-V,N), F0=mix(vec3(0.04),alb,uMet);
+    vec3 Lo = ptLight(vec3(0.0,2.24,0.22), uCarCol, 2.35, vWP,N,V,alb,uMet,r,F0)
+            + ptLight(vec3(0.0,2.24,-0.35), uCarCol, 2.15, vWP,N,V,alb,uMet,r,F0)
+            + ptLight(vec3(0.0,2.68,2.05), vec3(1.0,0.97,0.93), 3.6, vWP,N,V,alb,uMet,r,F0)
+            + ptLight(vec3(1.55,1.95,2.35), vec3(0.95,0.97,1.0), 2.1, vWP,N,V,alb,uMet,r,F0)
+            + ptLight(vec3(-1.55,1.65,2.15), vec3(1.0,0.95,0.90), 1.35, vWP,N,V,alb,uMet,r,F0);
+    if (uGlowOn>0.5 && vWP.z<0.85) {
+      Lo += ptLight(vec3(-0.74,1.2,-0.70), uGlowCol, 0.48, vWP,N,V,alb,uMet,r,F0)
+          + ptLight(vec3( 0.74,1.2,-0.70), uGlowCol, 0.48, vWP,N,V,alb,uMet,r,F0);
+    }
+    float nv=max(dot(N,V),0.001); vec3 Fi=F_S(nv,F0);
+    float ao = vWP.z<0.85 ? mix(0.66,1.0,0.45+0.55*smoothstep(0.0,0.25,0.88-abs(vWP.x))*smoothstep(0.0,0.16,vWP.y)*smoothstep(0.0,0.14,2.42-vWP.y))
+                          : mix(0.76,1.0,smoothstep(0.0,0.12,vWP.y));
+    vec3 amb=((vec3(1.0)-Fi)*(1.0-uMet)*alb*envRefl(N,0.9,uCarCol)*0.72 + Fi*envRefl(R,r,uCarCol)*mix(0.95,0.18,r)*1.15)*ao;
+    vec3 col = amb + Lo + uEm;
+    if (uHi>0.001) col += vec3(0.24,0.62,1.0)*(uHi*(0.2+0.55*pow(1.0-nv,2.2)));
+    col = (col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14);
+    outCol = vec4(pow(clamp(col,0.0,1.0),vec3(1.0/2.2)), uOp);
+  }`;
+
+  function mkS(t,s){ const sh=gl.createShader(t); gl.shaderSource(sh,s); gl.compileShader(sh); return sh; }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, mkS(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, mkS(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const L = {};
+  ['uModel','uView','uProj','uUVScale','uAlb','uNR','uCam','uTint','uEm','uCarCol','uGlowCol','uMet','uRgh','uBump','uOp','uHi','uGlowOn'].forEach(k => L[k] = gl.getUniformLocation(prog, k));
+
+  function mkVAO(p,n,u,t,idx){
+    const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
+    const b=(loc,d,sz)=>{ const bf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,bf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,sz,gl.FLOAT,false,0,0); };
+    b(0,p,3); b(1,n,3); b(2,u,2); b(3,t,3);
+    const ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(idx),gl.STATIC_DRAW);
+    gl.bindVertexArray(null); return { vao, count: idx.length };
+  }
+  const BOX = (() => {
+    const p=[],n=[],u=[],t=[],idx=[];
+    [{n:[0,0,1],t:[1,0,0],v:[[-.5,-.5,.5],[.5,-.5,.5],[.5,.5,.5],[-.5,.5,.5]]},
+     {n:[0,0,-1],t:[-1,0,0],v:[[.5,-.5,-.5],[-.5,-.5,-.5],[-.5,.5,-.5],[.5,.5,-.5]]},
+     {n:[1,0,0],t:[0,0,-1],v:[[.5,-.5,.5],[.5,-.5,-.5],[.5,.5,-.5],[.5,.5,.5]]},
+     {n:[-1,0,0],t:[0,0,1],v:[[-.5,-.5,-.5],[-.5,-.5,.5],[-.5,.5,.5],[-.5,.5,-.5]]},
+     {n:[0,1,0],t:[1,0,0],v:[[-.5,.5,.5],[.5,.5,.5],[.5,.5,-.5],[-.5,.5,-.5]]},
+     {n:[0,-1,0],t:[1,0,0],v:[[-.5,-.5,-.5],[.5,-.5,-.5],[.5,-.5,.5],[-.5,-.5,.5]]}].forEach((f,fi)=>{
+      const b=fi*4, uvs=[[0,0],[1,0],[1,1],[0,1]];
+      for(let i=0;i<4;i++){ p.push(...f.v[i]); n.push(...f.n); t.push(...f.t); u.push(...uvs[i]); }
+      idx.push(b,b+1,b+2,b,b+2,b+3);
+    });
+    return mkVAO(p,n,u,t,idx);
+  })();
+  const CYL = (() => {
+    const sg=18, p=[],n=[],u=[],t=[],idx=[];
+    for(let i=0;i<=sg;i++){ const a=i/sg*6.283185, ca=Math.cos(a), sa=Math.sin(a); p.push(ca*.5,-.5,sa*.5,ca*.5,.5,sa*.5); n.push(ca,0,sa,ca,0,sa); t.push(-sa,0,ca,-sa,0,ca); u.push(i/sg,0,i/sg,1); }
+    for(let i=0;i<sg;i++){ const a=i*2; idx.push(a,a+2,a+3,a,a+3,a+1); }
+    return mkVAO(p,n,u,t,idx);
+  })();
+
+  const TEX = {}, SWATCH = {};
+  function sRand(s){ s>>>=0; return ()=>((s=(s*1664525+1013904223)>>>0)/4294967296); }
+  function upTex(cv, cl){
+    const tx=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tx);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,cv); gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    const w=cl?gl.CLAMP_TO_EDGE:gl.REPEAT;
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,w); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,w);
+    return tx;
+  }
+  function mkNR(h, sz, r, str){
+    const c=document.createElement('canvas'); c.width=c.height=sz;
+    const x=c.getContext('2d'), im=x.createImageData(sz,sz), d=im.data;
+    for(let y=0;y<sz;y++){ const ym=(y-1+sz)%sz, yp=(y+1)%sz; for(let i=0;i<sz;i++){
+      const xm=(i-1+sz)%sz, xp=(i+1)%sz;
+      let nx=-(h[y*sz+xp]-h[y*sz+xm])*str, ny=-(h[yp*sz+i]-h[ym*sz+i])*str, nz=1, l=Math.hypot(nx,ny,nz)||1;
+      const k=(y*sz+i)*4; d[k]=(nx/l*.5+.5)*255; d[k+1]=(ny/l*.5+.5)*255; d[k+2]=(nz/l*.5+.5)*255; d[k+3]=Math.max(0,Math.min(1,r[y*sz+i]))*255;
+    }}
+    x.putImageData(im,0,0); return c;
+  }
+  function genMat(m){
+    if (TEX[m.id]) return TEX[m.id];
+    const sz=256, c=document.createElement('canvas'); c.width=c.height=sz;
+    const x=c.getContext('2d'), im=x.createImageData(sz,sz), d=im.data;
+    const h=new Float32Array(sz*sz), r=new Float32Array(sz*sz), rn=sRand(m.id.split('').reduce((a,ch)=>a*31+ch.charCodeAt(0),7));
+    const [br,bg,bb]=m.base, [ar,ag,ab]=m.accent;
+    if (m.type==='brushed'){
+      const cn=new Float32Array(sz); for(let i=0;i<sz;i++) cn[i]=rn()-.5;
+      for(let y=0;y<sz;y++) for(let i=0;i<sz;i++){
+        const st=cn[i]*.72+Math.sin(i*.9+y*.03)*.15+(rn()-.5)*.22, t=Math.max(0,Math.min(1,.5+st*.45)), k=(y*sz+i)*4;
+        d[k]=br*(1-t*.35)+ar*t*.35; d[k+1]=bg*(1-t*.35)+ag*t*.35; d[k+2]=bb*(1-t*.35)+ab*t*.35; d[k+3]=255;
+        h[y*sz+i]=.5+st*.26; r[y*sz+i]=.46+st*.18;
+      } x.putImageData(im,0,0);
+    } else if (m.type==='mirror'){
+      x.fillStyle=`rgb(${br},${bg},${bb})`; x.fillRect(0,0,sz,sz); h.fill(.5); r.fill(.15);
+    } else if (m.type==='linen'){
+      for(let y=0;y<sz;y++) for(let i=0;i<sz;i++){
+        const cell=((Math.floor(i/4)+Math.floor(y/4))&1)?Math.sin(i*.785):Math.sin(y*.785), hv=.5+.35*cell+(rn()-.5)*.06, mt=Math.max(0,Math.min(1,hv)), k=(y*sz+i)*4;
+        d[k]=ar+(br-ar)*mt; d[k+1]=ag+(bg-ag)*mt; d[k+2]=ab+(bb-ab)*mt; d[k+3]=255; h[y*sz+i]=hv; r[y*sz+i]=.35+(1-mt)*.45;
+      } x.putImageData(im,0,0);
+    } else if (m.type==='etched'){
+      for(let y=0;y<sz;y++) for(let i=0;i<sz;i++){
+        const u=(i%32)/32, v=(y%32)/32, d1=Math.abs(u-.5+v-.5), d2=Math.abs(u-.5-(v-.5));
+        const dm=Math.min(Math.abs(d1-.42),Math.abs(d2-.42)), ir=(d1<.42&&d2<.42)?1:0, gr=dm<.045?1:0;
+        const hv=.7-gr*.42-ir*.14+Math.sin((i+y)*1.2)*.08*ir, mt=Math.max(0,Math.min(1,hv)), k=(y*sz+i)*4;
+        d[k]=ar+(br-ar)*mt; d[k+1]=ag+(bg-ag)*mt; d[k+2]=ab+(bb-ab)*mt; d[k+3]=255; h[y*sz+i]=hv; r[y*sz+i]=ir>.5?.72:.24;
+      } x.putImageData(im,0,0);
+    } else if (m.type==='matte'){
+      for(let y=0;y<sz;y++) for(let i=0;i<sz;i++){ const n=(rn()-.5)*.18, k=(y*sz+i)*4; d[k]=br+n*16; d[k+1]=bg+n*16; d[k+2]=bb+n*16; d[k+3]=255; h[y*sz+i]=.5+n*.3; r[y*sz+i]=.55+n*.15; }
+      x.putImageData(im,0,0);
+    } else if (m.type==='wood'){
+      const p1=rn()*6.28, p2=rn()*6.28;
+      for(let y=0;y<sz;y++) for(let i=0;i<sz;i++){
+        const nx=i/sz, ny=y/sz, wp=Math.sin(ny*6.283+p1)*.04+Math.sin(ny*12.566+nx*6.283+p2)*.025;
+        const g=Math.max(0,Math.min(1,.5+Math.sin((nx*14+wp*12)*6.283)*.34+Math.sin(nx*160+Math.sin(ny*12.56)*2)*.18+(rn()-.5)*.08)), k=(y*sz+i)*4;
+        d[k]=ar+(br-ar)*g; d[k+1]=ag+(bg-ag)*g; d[k+2]=ab+(bb-ab)*g; d[k+3]=255; h[y*sz+i]=.35+g*.45; r[y*sz+i]=.62-g*.2;
+      } x.putImageData(im,0,0);
+    } else if (m.type==='marble'){
+      const p1=rn()*10, p2=rn()*10;
+      for(let y=0;y<sz;y++) for(let i=0;i<sz;i++){
+        const u=i/sz*6.283, v=y/sz*6.283, tb=Math.sin(u*2+Math.sin(v*2+p1))*.7+Math.sin(u*4-v*3+p2)*.35+Math.cos(u*7+v*5)*.18;
+        const vn=Math.pow(1-Math.min(1,Math.abs(Math.sin(u*1.5+v*1.5+tb*1.6))),6), mt=Math.min(1,vn*.82+(.5+.5*Math.sin(u+tb))*.12), sm=(i<2||y<2)?.25:0, k=(y*sz+i)*4;
+        d[k]=(br*(1-mt)+ar*mt)*(1-sm); d[k+1]=(bg*(1-mt)+ag*mt)*(1-sm); d[k+2]=(bb*(1-mt)+ab*mt)*(1-sm); d[k+3]=255; h[y*sz+i]=.6-sm*.4-vn*.08; r[y*sz+i]=.26+vn*.25+sm*.5;
+      } x.putImageData(im,0,0);
+    } else if (m.type==='terrazzo'){
+      x.fillStyle=`rgb(${br},${bg},${bb})`; x.fillRect(0,0,sz,sz);
+      const pal=[`rgb(${ar},${ag},${ab})`,'rgb(238,236,230)','rgb(154,132,108)','rgb(66,70,78)','rgb(186,184,178)'];
+      for(let q=0;q<240;q++){ x.fillStyle=pal[Math.floor(rn()*pal.length)]; const cx=rn()*sz, cy=rn()*sz, rr=2+rn()*7; x.beginPath(); x.arc(cx,cy,rr,0,6.28); x.fill(); }
+      const px=x.getImageData(0,0,sz,sz).data;
+      for(let i=0;i<sz*sz;i++){ const lum=(px[i*4]+px[i*4+1]+px[i*4+2])/765; h[i]=.45+lum*.16; r[i]=.35+(1-lum)*.22; }
+    } else if (m.type==='granite'){
+      for(let y=0;y<sz;y++) for(let i=0;i<sz;i++){
+        const r1=rn(), sp=r1>.84?1:(r1<.18?-.6:(rn()-.5)*.4), sm=(i<2||y<2)?.3:0, mm=Math.max(0,Math.min(1,.35+sp*.45)), k=(y*sz+i)*4;
+        d[k]=(br*(1-mm)+ar*mm)*(1-sm); d[k+1]=(bg*(1-mm)+ag*mm)*(1-sm); d[k+2]=(bb*(1-mm)+ab*mm)*(1-sm); d[k+3]=255; h[y*sz+i]=.5+sp*.22-sm*.4; r[y*sz+i]=.38+(1-mm)*.3;
+      } x.putImageData(im,0,0);
+    } else {
+      for(let y=0;y<sz;y++) for(let i=0;i<sz;i++){
+        const dist=Math.hypot(((i%32)-16)/16, ((y%32)-16)/16), st=dist<.58?Math.max(0,1-Math.pow(dist/.58,6)):0, f=.85+st*.24+(rn()-.5)*.08, k=(y*sz+i)*4;
+        d[k]=br*f; d[k+1]=bg*f; d[k+2]=bb*f; d[k+3]=255; h[y*sz+i]=.2+st*.72; r[y*sz+i]=.72-st*.15;
+      } x.putImageData(im,0,0);
+    }
+    SWATCH[m.id] = c.toDataURL('image/png');
+    return (TEX[m.id] = { a: upTex(c, false), nr: upTex(mkNR(h, sz, r, 2.8), false) });
+  }
+  const FLAT = (() => {
+    const c1=document.createElement('canvas'); c1.width=c1.height=4; c1.getContext('2d').fillStyle='#fff'; c1.getContext('2d').fillRect(0,0,4,4);
+    const c2=document.createElement('canvas'); c2.width=c2.height=4; c2.getContext('2d').fillStyle='rgba(128,128,255,0.5)'; c2.getContext('2d').fillRect(0,0,4,4);
+    return { a: upTex(c1,false), nr: upTex(c2,false) };
+  })();
+  const DISP = (() => {
+    const ch=document.createElement('canvas'); ch.width=256; ch.height=96; const xh=ch.getContext('2d');
+    xh.fillStyle='#0d1016'; xh.fillRect(0,0,256,96); xh.fillStyle='#f5f8ff'; xh.font='bold 52px monospace'; xh.textAlign='center'; xh.textBaseline='middle'; xh.fillText('12 ▲',128,50);
+    const cc=document.createElement('canvas'); cc.width=256; cc.height=768; const xc=cc.getContext('2d');
+    xc.fillStyle='#11151d'; xc.fillRect(0,0,256,768); xc.fillStyle='#07090e'; xc.fillRect(24,28,208,120);
+    xc.fillStyle='#7dd3fc'; xc.font='bold 60px monospace'; xc.textAlign='center'; xc.textBaseline='middle'; xc.fillText('12 ▲',128,90);
+    ['12','11','10','9','8','7','6','5','4','3','2','1','B1','B2','◀|▶','▶|◀'].forEach((lb,ix)=>{
+      const bx=76+(ix%2)*104, by=240+Math.floor(ix/2)*60;
+      xc.beginPath(); xc.arc(bx,by,22,0,6.28); xc.fillStyle='#1b202b'; xc.fill(); xc.lineWidth=2.5; xc.strokeStyle=lb==='12'?'#38bdf8':'#7b8799'; xc.stroke();
+      xc.fillStyle='#e2e8f0'; xc.font='bold 18px sans-serif'; xc.fillText(lb,bx,by+1);
+    });
+    const cl=document.createElement('canvas'); cl.width=128; cl.height=320; const xl=cl.getContext('2d');
+    xl.fillStyle='#12161e'; xl.fillRect(0,0,128,320); xl.fillStyle='#e2e8f0'; xl.font='bold 34px monospace'; xl.textAlign='center'; xl.textBaseline='middle'; xl.fillText('12',64,56);
+    xl.beginPath(); xl.arc(64,152,30,0,6.28); xl.fillStyle='#1b2434'; xl.fill(); xl.lineWidth=3; xl.strokeStyle='#38bdf8'; xl.stroke(); xl.fillStyle='#7dd3fc'; xl.font='bold 28px sans-serif'; xl.fillText('▲',64,150);
+    xl.beginPath(); xl.arc(64,240,30,0,6.28); xl.fillStyle='#1a1f2a'; xl.fill(); xl.lineWidth=2; xl.strokeStyle='#64748b'; xl.stroke(); xl.fillStyle='#cbd5e1'; xl.fillText('▼',64,242);
+    return { hall: upTex(ch,true), cop: upTex(cc,true), lop: upTex(cl,true) };
+  })();
+  MATERIALS.forEach(genMat);
+
+  // Camera (Orbit + First-Person Walk)
+  const VIEWS = {
+    lobby:      { target:[0,1.15,0.72], yaw:0.24, pitch:0.08, dist:2.75, cutaway:false },
+    doorDetail: { target:[0.16,1.05,0.82], yaw:0.56, pitch:0.05, dist:1.48, cutaway:false },
+    interior:   { target:[0,1.14,-0.45], yaw:0.14, pitch:0.03, dist:1.05, cutaway:false },
+    innerDoor:  { target:[0.08,1.12,0.72], yaw:3.32, pitch:0.04, dist:1.32, cutaway:false },
+    cutaway:    { target:[0,1.12,0.18], yaw:0.82, pitch:0.36, dist:3.25, cutaway:true }
+  };
+  const cam = {
+    target:[...VIEWS.lobby.target], yaw:0.24, pitch:0.08, dist:2.75,
+    gTarget:[...VIEWS.lobby.target], gYaw:0.24, gPitch:0.08, gDist:2.75,
+    view:'lobby', pos:[0,1.5,3.5], viewMat:M4.identity(), projMat:M4.identity(), invVP:M4.identity()
+  };
+  const fp = { pos:[0.0, 1.56, 2.55], yaw:0.0, pitch:0.0, joyX:0, joyY:0, keys:{} };
+
+  function setView(k){
+    const v=VIEWS[k]; if(!v) return;
+    if (state.walkMode) toggleWalkMode(false);
+    cam.view=k; cam.gTarget=[...v.target];
+    let df=((v.yaw-cam.yaw+Math.PI)%(Math.PI*2))-Math.PI; if(df<-Math.PI) df+=Math.PI*2;
+    cam.gYaw=cam.yaw+df; cam.gPitch=v.pitch; cam.gDist=v.dist; state.cutaway=v.cutaway;
+    if(k==='doorDetail' && (state.doorTarget<0.2||state.doorTarget>0.75)) setDoor(0.45);
+    if(k==='innerDoor' && state.doorTarget>0.65) setDoor(0.25);
+    syncUI();
+  }
+
+  function toggleWalkMode(force){
+    state.walkMode = (typeof force === 'boolean') ? force : !state.walkMode;
+    if (state.walkMode) {
+      state.cutaway = false;
+      fp.pos = [0.0, 1.56, 2.45]; fp.yaw = 0.0; fp.pitch = -0.04;
+    }
+    document.getElementById('joystickZone').classList.toggle('visible', state.walkMode);
+    document.getElementById('walkHint').classList.toggle('visible', state.walkMode);
+    syncUI();
+  }
+
+  // Scene Builder
+  let pickables = [];
+  function buildScene(){
+    pickables = [];
+    const opq=[], trn=[], lCfg=LIGHT_TEMPS[state.options.lightTemp]||LIGHT_TEMPS['3000k'];
+    function box(o){
+      const { pos, size, partId=null, matId=null, cm=null, uvs=null, em=[0,0,0], op=1, ry=0, rx=0, rz=0, mesh=BOX, pk=!!partId, disp=null } = o;
+      const model = rx ? M4.trsX(pos,rx,size) : (rz ? M4.trsZ(pos,rz,size) : M4.trs(pos,ry,size));
+      const it = { mesh, model, partId, matId, cm, uvs: uvs||[Math.max(size[0],size[2])*1.15, size[1]*1.15], em, op, disp };
+      if (op<0.99) trn.push(it); else opq.push(it);
+      if (pk && partId) {
+        let hx=size[0]*.5, hy=size[1]*.5, hz=size[2]*.5;
+        if(Math.abs(rz)>0.7){const t=hx;hx=hy;hy=t;} if(Math.abs(rx)>0.7){const t=hy;hy=hz;hz=t;}
+        pickables.push({ partId, min:[pos[0]-hx,pos[1]-hy,pos[2]-hz], max:[pos[0]+hx,pos[1]+hy,pos[2]+hz] });
+      }
+    }
+    function doorLeaf(cx, z, th, w, h, pid, mid, vis){
+      const rub = { a:FLAT.a, nr:FLAT.nr, tint:[.1,.11,.13], m:.1, r:.78, b:0 };
+      if (!vis) {
+        box({ pos:[cx,h*.5,z], size:[w-.008,h,th], partId:pid, matId:mid, uvs:[w*1.3,h*.95] });
+      } else {
+        const gw=.14, gh=1.48, gy=1.16, sw=(w-.008-gw)*.5, bh=gy-gh*.5, thp=h-(gy+gh*.5);
+        box({ pos:[cx-(gw*.5+sw*.5),h*.5,z], size:[sw,h,th], partId:pid, matId:mid, uvs:[sw*1.4,h*.95] });
+        box({ pos:[cx+(gw*.5+sw*.5),h*.5,z], size:[sw,h,th], partId:pid, matId:mid, uvs:[sw*1.4,h*.95] });
+        box({ pos:[cx,bh*.5,z], size:[gw,bh,th], partId:pid, matId:mid, uvs:[gw*1.4,bh] });
+        box({ pos:[cx,h-thp*.5,z], size:[gw,thp,th], partId:pid, matId:mid, uvs:[gw*1.4,thp] });
+        box({ pos:[cx,gy,z], size:[gw+.012,gh+.012,th*.35], partId:pid, cm:{a:FLAT.a,nr:FLAT.nr,tint:[.76,.88,.94],m:.15,r:.06,b:0}, op:.34 });
+      }
+      box({ pos:[cx+(cx<0?1:-1)*(w*.5-.004),h*.5,z], size:[.009,h,th*.85], partId:pid, cm:rub, pk:false });
+    }
+
+    const tO=state.doorCurrent, inS=Math.min(1,tO*1.03)*.405, outS=Math.max(0,tO*.985)*.405;
+    const dk={a:FLAT.a,nr:FLAT.nr,tint:[.08,.09,.11],m:.25,r:.72,b:0};
+    const sill={a:TEX['ss_hairline'].a,nr:TEX['ss_hairline'].nr,tint:[.68,.7,.73],m:.85,r:.36,b:.4};
+    const lw={a:TEX['paint_warm_sand'].a,nr:TEX['paint_warm_sand'].nr,tint:[.84,.83,.81],m:.04,r:.72,b:.15};
+    const lf={a:TEX['stone_granite'].a,nr:TEX['stone_granite'].nr,tint:[.55,.56,.58],m:.06,r:.32,b:.22};
+
+    // Outer Door
+    doorLeaf(-.226-outS, .87, .036, .452, 2.1, 'outerDoor', state.materials.outerDoor, state.options.outerVision);
+    doorLeaf( .226+outS, .87, .036, .452, 2.1, 'outerDoor', state.materials.outerDoor, state.options.outerVision);
+    box({ pos:[0,.008,.87], size:[1.14,.016,.055], cm:sill, uvs:[2.2,.2] });
+
+    // Door Frame
+    const jf=state.materials.doorFrame;
+    box({ pos:[-.525,1.12,1.03], size:[.15,2.24,.06], partId:'doorFrame', matId:jf, uvs:[.35,2.2] });
+    box({ pos:[-.465,1.05,.96], size:[.035,2.1,.17], partId:'doorFrame', matId:jf, uvs:[.35,2.1] });
+    box({ pos:[ .525,1.12,1.03], size:[.15,2.24,.06], partId:'doorFrame', matId:jf, uvs:[.35,2.2] });
+    box({ pos:[ .465,1.05,.96], size:[.035,2.1,.17], partId:'doorFrame', matId:jf, uvs:[.35,2.1] });
+    box({ pos:[0,2.17,1.03], size:[.90,.14,.06], partId:'doorFrame', matId:jf, uvs:[1.4,.25] });
+    box({ pos:[0,2.115,.96], size:[.93,.03,.17], partId:'doorFrame', matId:jf, uvs:[1.4,.3] });
+    box({ pos:[0,2.17,1.064], size:[.22,.082,.012], partId:'cop', disp:DISP.hall, em:[.55,.65,.78], uvs:[1,1] });
+    if (!state.cutaway) {
+      box({ pos:[.78,1.08,1.042], size:[.115,.265,.016], partId:'cop', matId:state.materials.cop, uvs:[.3,.5] });
+      box({ pos:[.78,1.08,1.053], size:[.095,.235,.008], partId:'cop', disp:DISP.lop, em:[.32,.44,.58], uvs:[1,1] });
+    }
+
+    // Hoistway & Inner Door
+    box({ pos:[0,2.12,.825], size:[1,.04,.08], cm:dk });
+    box({ pos:[-.47,1.05,.825], size:[.03,2.1,.08], cm:dk });
+    box({ pos:[ .47,1.05,.825], size:[.03,2.1,.08], cm:dk });
+    doorLeaf(-.226-inS, .78, .034, .452, 2.1, 'innerDoor', state.materials.innerDoor, state.options.innerVision);
+    doorLeaf( .226+inS, .78, .034, .452, 2.1, 'innerDoor', state.materials.innerDoor, state.options.innerVision);
+    box({ pos:[0,.008,.78], size:[1.1,.016,.05], cm:sill, uvs:[2.2,.2] });
+
+    // Front Return & COP
+    box({ pos:[-.655,1.2,.74], size:[.41,2.4,.04], partId:'sideWalls', matId:state.materials.sideWalls, uvs:[.5,2.2] });
+    box({ pos:[ .655,1.2,.74], size:[.41,2.4,.04], partId:'sideWalls', matId:state.materials.sideWalls, uvs:[.5,2.2] });
+    box({ pos:[0,2.25,.74], size:[.9,.3,.04], partId:'sideWalls', matId:state.materials.sideWalls, uvs:[1.2,.35] });
+    box({ pos:[.655,1.2,.712], size:[.23,1.92,.024], partId:'cop', matId:state.materials.cop, uvs:[.35,1.8] });
+    box({ pos:[.655,1.24,.697], size:[.185,.62,.008], partId:'cop', disp:DISP.cop, em:[.34,.46,.62], uvs:[1,1], ry:Math.PI });
+
+    // Floor & Walls
+    box({ pos:[0,-.02,0], size:[1.74,.04,1.54], partId:'floor', matId:state.materials.floor, uvs:[2.2,2.2] });
+    const hR = state.cutaway && cam.pos[0] > 0.35, hL = state.cutaway && cam.pos[0] <= 0.35, hB = state.cutaway && cam.pos[2] < -0.78;
+    const sw = (s, hd) => {
+      if (hd) return;
+      box({ pos:[s*.885,1.2,0], size:[.02,2.4,1.5], cm:dk });
+      [-.49,0,.49].forEach(z => box({ pos:[s*.865,1.23,z], size:[.032,2.18,.478], partId:'sideWalls', matId:state.materials.sideWalls, uvs:[.65,2.1] }));
+      box({ pos:[s*.84,.06,0], size:[.024,.12,1.49], partId:'handrail', matId:state.materials.handrail, uvs:[1.8,.2] });
+    };
+    sw(-1, hL); sw(1, hR);
+
+    if (!hB) {
+      box({ pos:[0,1.2,-.78], size:[1.72,2.4,.02], cm:dk });
+      [-.56,0,.56].forEach(x => box({ pos:[x,1.23,-.76], size:[.545,2.18,.032], partId:'rearWall', matId:state.materials.rearWall, uvs:[.7,2.1] }));
+      box({ pos:[0,.06,-.735], size:[1.68,.12,.024], partId:'handrail', matId:state.materials.handrail, uvs:[1.8,.2] });
+      const mir = { a:FLAT.a, nr:FLAT.nr, tint:[.92,.95,.98], m:.98, r:.03, b:0 };
+      if (state.options.mirror==='half') {
+        box({ pos:[0,1.58,-.738], size:[1.2,1.14,.014], partId:'handrail', matId:state.materials.handrail });
+        box({ pos:[0,1.58,-.731], size:[1.16,1.1,.008], partId:'rearWall', cm:mir });
+      } else if (state.options.mirror==='full') {
+        box({ pos:[0,1.18,-.738], size:[.72,2.04,.014], partId:'handrail', matId:state.materials.handrail });
+        box({ pos:[0,1.18,-.731], size:[.68,2.0,.008], partId:'rearWall', cm:mir });
+      }
+      if (state.options.cornerLights) {
+        [-.82,.82].forEach(x => {
+          if ((x<0&&hL)||(x>0&&hR)) return;
+          box({ pos:[x,1.23,-.725], size:[.024,2.12,.024], partId:'ceiling', cm:{a:FLAT.a,nr:FLAT.nr,tint:[1,1,1],m:0,r:.2,b:0}, em:V3.scale(lCfg.emissive,1.15) });
+        });
+      }
+    }
+
+    if (state.options.handrailLayout !== 'none') {
+      const hm = state.materials.handrail;
+      if (!hB) {
+        box({ pos:[0,.9,-.665], size:[.036,1.4,.036], rz:Math.PI/2, mesh:CYL, partId:'handrail', matId:hm, uvs:[.2,2] });
+        [-.54,.54].forEach(x => box({ pos:[x,.9,-.705], size:[.022,.08,.022], rx:Math.PI/2, mesh:CYL, partId:'handrail', matId:hm, pk:false }));
+      }
+      if (state.options.handrailLayout === 'three') {
+        if (!hL) box({ pos:[-.775,.9,-.02], size:[.036,1.18,.036], rx:Math.PI/2, mesh:CYL, partId:'handrail', matId:hm, uvs:[.2,1.8] });
+        if (!hR) box({ pos:[ .775,.9,-.02], size:[.036,1.18,.036], rx:Math.PI/2, mesh:CYL, partId:'handrail', matId:hm, uvs:[.2,1.8] });
+      }
+    }
+
+    if (!(state.cutaway && cam.pos[1] > 2.05)) {
+      const cM=state.materials.ceiling, cS=state.options.ceilingStyle;
+      const lm={a:FLAT.a,nr:FLAT.nr,tint:[1,1,1],m:0,r:.15,b:0}, le=V3.scale(lCfg.emissive,1.45);
+      box({ pos:[0,2.41,0], size:[1.72,.04,1.52], partId:'ceiling', matId:cM, uvs:[1.8,1.8] });
+      if (cS==='downlights') [-.48,.48].forEach(x=>[-.46,0,.46].forEach(z=>box({pos:[x,2.382,z],size:[.12,.015,.12],mesh:CYL,partId:'ceiling',cm:lm,em:le,pk:false})));
+      else if (cS==='panel') box({ pos:[0,2.375,0], size:[1.32,.025,1.14], partId:'ceiling', cm:lm, em:V3.scale(lCfg.emissive,1.25) });
+      else if (cS==='linear') [-.48,-.16,.16,.48].forEach(x=>box({pos:[x,2.378,0],size:[.045,.02,1.26],partId:'ceiling',cm:lm,em:le}));
+      else {
+        box({ pos:[0,2.345,0], size:[1.30,.04,1.12], partId:'ceiling', matId:cM });
+        box({ pos:[0,2.378,-.58], size:[1.38,.02,.05], partId:'ceiling', cm:lm, em:le, pk:false });
+        box({ pos:[0,2.378, .58], size:[1.38,.02,.05], partId:'ceiling', cm:lm, em:le, pk:false });
+        box({ pos:[-.67,2.378,0], size:[.05,.02,1.16], partId:'ceiling', cm:lm, em:le, pk:false });
+        box({ pos:[ .67,2.378,0], size:[.05,.02,1.16], partId:'ceiling', cm:lm, em:le, pk:false });
+      }
+    }
+
+    // Lobby
+    box({ pos:[0,-.02,2.02], size:[4.6,.04,2.6], cm:lf, uvs:[4,2.5] });
+    if (!state.cutaway) {
+      box({ pos:[-1.4,1.42,.96], size:[1.6,2.84,.16], cm:lw, uvs:[1.8,2.8] });
+      box({ pos:[ 1.4,1.42,.96], size:[1.6,2.84,.16], cm:lw, uvs:[1.8,2.8] });
+      box({ pos:[0,2.54,.96], size:[1.2,.6,.16], cm:lw, uvs:[1.4,.6] });
+      if (state.walkMode) {
+        box({ pos:[0,2.86,2.02], size:[4.6,.04,2.6], cm:lw, uvs:[3,2] });
+        box({ pos:[-2.25,1.42,2.02], size:[.1,2.84,2.6], cm:lw, uvs:[2,2.8] });
+        box({ pos:[ 2.25,1.42,2.02], size:[.1,2.84,2.6], cm:lw, uvs:[2,2.8] });
+      }
+    }
+    return { opq, trn };
+  }
+
+  let lastT = performance.now();
+  function draw(it){
+    gl.uniformMatrix4fv(L.uModel, false, it.model);
+    gl.uniform2f(L.uUVScale, it.uvs[0], it.uvs[1]);
+    let a, nr, ti, m, r, b;
+    if (it.disp){ a=it.disp; nr=FLAT.nr; ti=[1,1,1]; m=.05; r=.22; b=0; }
+    else if (it.cm){ a=it.cm.a; nr=it.cm.nr; ti=it.cm.tint; m=it.cm.m; r=it.cm.r; b=it.cm.b; }
+    else { const md=MAT_MAP[it.matId]||MAT_MAP['ss_hairline'], tx=genMat(md); a=tx.a; nr=tx.nr; ti=[1,1,1]; m=md.metalness; r=md.roughness; b=md.bump; }
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, a); gl.uniform1i(L.uAlb, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, nr); gl.uniform1i(L.uNR, 1);
+    gl.uniform3f(L.uTint, ti[0],ti[1],ti[2]); gl.uniform1f(L.uMet,m); gl.uniform1f(L.uRgh,r); gl.uniform1f(L.uBump,b);
+    gl.uniform3f(L.uEm, it.em[0],it.em[1],it.em[2]); gl.uniform1f(L.uOp, it.op);
+    gl.uniform1f(L.uHi, (it.partId && state.flashPart===it.partId && state.flashTimer>0) ? Math.sin(state.flashTimer*Math.PI)*.85 : 0);
+    gl.bindVertexArray(it.mesh.vao);
+    gl.drawElements(gl.TRIANGLES, it.mesh.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  function loop(now){
+    const dt = Math.min(0.05, (now-lastT)/1000); lastT = now;
+    if (state.doorAuto){
+      state.doorAutoPhase += dt*.72;
+      state.doorTarget = .5 - .5*Math.cos(state.doorAutoPhase);
+      doorSlider.value = Math.round(state.doorTarget*100);
+      doorPct.textContent = Math.round(state.doorTarget*100)+'%';
+    }
+    state.doorCurrent += (state.doorTarget - state.doorCurrent) * Math.min(1, dt*6.5);
+    if (state.flashTimer>0) state.flashTimer = Math.max(0, state.flashTimer - dt*2.2);
+
+    // Resize
+    const dpr = Math.min(window.devicePixelRatio||1, 2);
+    const w = Math.max(1, Math.floor(canvas.clientWidth*dpr)), h = Math.max(1, Math.floor(canvas.clientHeight*dpr));
+    if (canvas.width!==w || canvas.height!==h){ canvas.width=w; canvas.height=h; }
+    gl.viewport(0,0,w,h);
+
+    if (state.walkMode) {
+      // WASD + Virtual Joystick First-Person Movement with door & wall collision
+      let fwd = -fp.joyY + (fp.keys['KeyW']?1:0) - (fp.keys['KeyS']?1:0);
+      let rgt =  fp.joyX + (fp.keys['KeyD']?1:0) - (fp.keys['KeyA']?1:0);
+      const sp = 1.65 * dt;
+      const fx = -Math.sin(fp.yaw), fz = -Math.cos(fp.yaw);
+      const rx =  Math.cos(fp.yaw), rz = -Math.sin(fp.yaw);
+      let nx = fp.pos[0] + (fx*fwd + rx*rgt)*sp;
+      let nz = fp.pos[2] + (fz*fwd + rz*rgt)*sp;
+      // Room bounds & door doorway collision
+      nz = Math.max(-0.56, Math.min(3.05, nz));
+      if (nz < 0.72) nx = Math.max(-0.62, Math.min(0.62, nx));
+      else if (nz > 1.12) nx = Math.max(-1.85, Math.min(1.85, nx));
+      else {
+        // Passing through door opening (blocked if door is mostly closed!)
+        if (state.doorCurrent < 0.55) {
+          nz = fp.pos[2] >= 0.85 ? Math.max(1.12, nz) : Math.min(0.62, nz);
+        } else {
+          nx = Math.max(-0.30, Math.min(0.30, nx));
+        }
+      }
+      fp.pos[0] = nx; fp.pos[2] = nz;
+      const tgt = [fp.pos[0] - Math.sin(fp.yaw)*Math.cos(fp.pitch), fp.pos[1] + Math.sin(fp.pitch), fp.pos[2] - Math.cos(fp.yaw)*Math.cos(fp.pitch)];
+      cam.pos = [...fp.pos];
+      cam.projMat = M4.perspective(56*Math.PI/180, w/Math.max(1,h), 0.06, 35);
+      cam.viewMat = M4.lookAt(cam.pos, tgt, [0,1,0]);
+    } else {
+      const k = Math.min(1, dt*8.5);
+      cam.yaw += (cam.gYaw-cam.yaw)*k; cam.pitch += (cam.gPitch-cam.pitch)*k; cam.dist += (cam.gDist-cam.dist)*k;
+      cam.target = V3.lerp(cam.target, cam.gTarget, k);
+      const cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch), cy=Math.cos(cam.yaw), sy=Math.sin(cam.yaw);
+      cam.pos = [cam.target[0]+cam.dist*cp*sy, cam.target[1]+cam.dist*sp, cam.target[2]+cam.dist*cp*cy];
+      cam.projMat = M4.perspective(46*Math.PI/180, w/Math.max(1,h), 0.08, 40);
+      cam.viewMat = M4.lookAt(cam.pos, cam.target, [0,1,0]);
+    }
+    cam.invVP = M4.invert(M4.multiply(cam.projMat, cam.viewMat));
+
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+    gl.clearColor(0.06, 0.07, 0.09, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(prog);
+    gl.uniformMatrix4fv(L.uView, false, cam.viewMat);
+    gl.uniformMatrix4fv(L.uProj, false, cam.projMat);
+    gl.uniform3f(L.uCam, cam.pos[0], cam.pos[1], cam.pos[2]);
+    const lc = LIGHT_TEMPS[state.options.lightTemp] || LIGHT_TEMPS['3000k'];
+    gl.uniform3f(L.uCarCol, lc.color[0],lc.color[1],lc.color[2]);
+    gl.uniform3f(L.uGlowCol, lc.emissive[0],lc.emissive[1],lc.emissive[2]);
+    gl.uniform1f(L.uGlowOn, state.options.cornerLights ? 1 : 0);
+
+    const { opq, trn } = buildScene();
+    gl.disable(gl.BLEND); gl.depthMask(true);
+    for (let i=0;i<opq.length;i++) draw(opq[i]);
+    if (trn.length) {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+      for (let i=0;i<trn.length;i++) draw(trn[i]);
+      gl.depthMask(true); gl.disable(gl.BLEND);
+    }
+    requestAnimationFrame(loop);
+  }
+
+  // Pointer & Touch Orbit / Walk Look / 3D Picking
+  let pts = new Map(), drag = false, lx = 0, ly = 0, dx0 = 0, dy0 = 0, pinch0 = 0;
+  function pick(cx, cy){
+    const rc = canvas.getBoundingClientRect();
+    const nx = ((cx-rc.left)/rc.width)*2-1, ny = 1-((cy-rc.top)/rc.height)*2, m = cam.invVP;
+    const un = z => { const x=m[0]*nx+m[4]*ny+m[8]*z+m[12], y=m[1]*nx+m[5]*ny+m[9]*z+m[13], zz=m[2]*nx+m[6]*ny+m[10]*z+m[14], w=m[3]*nx+m[7]*ny+m[11]*z+m[15]; return [x/w,y/w,zz/w]; };
+    const ro=un(-1), rd=V3.norm(V3.sub(un(1),ro));
+    let bt=1e9, bp=null;
+    for(let i=0;i<pickables.length;i++){ const t=rayAABB(ro,rd,pickables[i].min,pickables[i].max); if(t!==null&&t<bt){bt=t;bp=pickables[i].partId;} }
+    return bp;
+  }
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (pts.size===1){ drag=true; lx=dx0=e.clientX; ly=dy0=e.clientY; }
+    else if (pts.size===2){ const a=[...pts.values()]; pinch0=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y); }
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (pts.has(e.pointerId)) pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (pts.size===2 && !state.walkMode){
+      const a=[...pts.values()], d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
+      cam.gDist = Math.max(0.75, Math.min(5.8, cam.gDist + (pinch0-d)*0.008)); pinch0=d; return;
+    }
+    if (drag && pts.size===1){
+      const dx=e.clientX-lx, dy=e.clientY-ly; lx=e.clientX; ly=e.clientY;
+      if (state.walkMode) {
+        fp.yaw -= dx * 0.0055;
+        fp.pitch = Math.max(-0.85, Math.min(0.85, fp.pitch - dy * 0.0045));
+      } else {
+        cam.gYaw -= dx * 0.0068;
+        cam.gPitch = Math.max(-0.45, Math.min(1.15, cam.gPitch + dy * 0.0058));
+      }
+    }
+  });
+  canvas.addEventListener('pointerup', e => {
+    pts.delete(e.pointerId);
+    if (drag && pts.size===0){
+      drag = false;
+      if (Math.hypot(e.clientX-dx0, e.clientY-dy0) < 7){
+        const hit = pick(e.clientX, e.clientY);
+        if (hit && PARTS[hit]){
+          selectPart(hit);
+          if (window.innerWidth <= 820) document.getElementById('panel').classList.add('open');
+        }
+      }
+    }
+  });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); if(!state.walkMode) cam.gDist=Math.max(0.72,Math.min(5.8,cam.gDist*(1+e.deltaY*0.0009))); }, {passive:false});
+
+  // Virtual Joystick Touch Binding
+  const joyZone = document.getElementById('joystickZone'), joyKnob = document.getElementById('joystickKnob');
+  let joyPid = null;
+  function updateJoy(cx, cy){
+    const rc = joyZone.getBoundingClientRect(), mx = rc.left+rc.width/2, my = rc.top+rc.height/2, maxR = rc.width*0.38;
+    let dx = cx-mx, dy = cy-my, d = Math.hypot(dx,dy);
+    if (d > maxR){ dx = dx/d*maxR; dy = dy/d*maxR; }
+    fp.joyX = dx / maxR; fp.joyY = dy / maxR;
+    joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+  joyZone.addEventListener('pointerdown', e => { e.stopPropagation(); joyZone.setPointerCapture(e.pointerId); joyPid=e.pointerId; updateJoy(e.clientX, e.clientY); });
+  joyZone.addEventListener('pointermove', e => { if(e.pointerId===joyPid){ e.stopPropagation(); updateJoy(e.clientX, e.clientY); } });
+  const endJoy = e => { if(e.pointerId===joyPid){ joyPid=null; fp.joyX=0; fp.joyY=0; joyKnob.style.transform='translate(0px,0px)'; } };
+  joyZone.addEventListener('pointerup', endJoy); joyZone.addEventListener('pointercancel', endJoy);
+  window.addEventListener('keydown', e => { fp.keys[e.code]=true; if(e.code==='KeyE') setDoor(state.doorTarget>.5?0:1); });
+  window.addEventListener('keyup', e => fp.keys[e.code]=false);
+
+  // UI Sync
+  const doorSlider=document.getElementById('doorSlider'), doorPct=document.getElementById('doorPct');
+  const swatchGrid=document.getElementById('swatchGrid'), ctxBox=document.getElementById('ctxBox'), panel=document.getElementById('panel');
+
+  function setDoor(v, stop=true){
+    if(stop) state.doorAuto=false;
+    state.doorTarget=Math.max(0,Math.min(1,v));
+    doorSlider.value=Math.round(state.doorTarget*100);
+    doorPct.textContent=Math.round(state.doorTarget*100)+'%';
+    syncUI();
+  }
+  function selectPart(pid){
+    state.part=pid; state.flashPart=pid; state.flashTimer=1;
+    syncUI(); renderCtx(); renderSwatches();
+  }
+  function applyMat(mid){
+    state.materials[state.part]=mid; state.flashPart=state.part; state.flashTimer=1;
+    syncUI(); renderCtx(); renderSwatches();
+  }
+  function applyPreset(pk){
+    const p=PRESETS[pk]; if(!p) return;
+    state.preset=pk; state.materials={...p.materials}; state.options={...p.options};
+    syncUI(); renderCtx(); renderSwatches();
+  }
+  function syncUI(){
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b.dataset.preset===state.preset));
+    document.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', !state.walkMode && b.dataset.view===cam.view));
+    document.querySelectorAll('.part-btn').forEach(b => b.classList.toggle('active', b.dataset.part===state.part));
+    document.querySelectorAll('.cat-btn').forEach(b => b.classList.toggle('active', b.dataset.cat===state.cat));
+    document.getElementById('btnWalkMode').classList.toggle('active', state.walkMode);
+    document.getElementById('btnDoorAuto').classList.toggle('active', state.doorAuto);
+    document.getElementById('badgeOuter').textContent = MAT_MAP[state.materials.outerDoor].name;
+    document.getElementById('badgeFrame').textContent = MAT_MAP[state.materials.doorFrame].name;
+    document.getElementById('badgeInner').textContent = MAT_MAP[state.materials.innerDoor].name;
+    document.getElementById('partTitle').textContent = PARTS[state.part].label;
+    const cm = MAT_MAP[state.materials[state.part]];
+    document.getElementById('partMatLabel').textContent = `目前材質：${cm.name} (${cm.en})`;
+  }
+  function renderCtx(){
+    const p=state.part; let h='';
+    if (p==='outerDoor'||p==='innerDoor'||p==='doorFrame'){
+      h += `<div class="ctx-row"><button id="cSync">同步內外門</button><button id="cSwap">對調內外門</button><button id="cDetail">看雙門特寫</button></div>`;
+      if (p==='outerDoor'||p==='innerDoor'){
+        const on = p==='outerDoor' ? state.options.outerVision : state.options.innerVision;
+        h += `<div class="ctx-row"><span>門扇樣式</span><div><button data-v="0" class="v-btn ${!on?'active':''}">實心門</button> <button data-v="1" class="v-btn ${on?'active':''}">視窗玻璃門</button></div></div>`;
+      }
+    } else if (p==='rearWall'){
+      const m=state.options.mirror;
+      h += `<div class="ctx-row"><span>鏡面</span><div>${[['none','無'],['half','半身'],['full','全身']].map(([k,l])=>`<button data-m="${k}" class="m-btn ${m===k?'active':''}">${l}</button>`).join(' ')}</div></div>`;
+      h += `<div class="ctx-row"><span>角落氛圍燈條</span><button id="cCorner" class="${state.options.cornerLights?'active':''}">${state.options.cornerLights?'開啟':'關閉'}</button></div>`;
+    } else if (p==='ceiling'){
+      const cs=state.options.ceilingStyle, lt=state.options.lightTemp;
+      h += `<div class="grid-2">${[['downlights','經典筒燈'],['panel','北歐燈箱'],['linear','線性格柵'],['cove','環形燈槽']].map(([k,l])=>`<button data-cs="${k}" class="cs-btn ${cs===k?'active':''}">${l}</button>`).join('')}</div>`;
+      h += `<div class="grid-3">${Object.entries(LIGHT_TEMPS).map(([k,v])=>`<button data-lt="${k}" class="lt-btn ${lt===k?'active':''}">${v.label.split(' ')[0]}</button>`).join('')}</div>`;
+    } else if (p==='handrail'){
+      const hl=state.options.handrailLayout;
+      h += `<div class="ctx-row"><span>扶手</span><div>${[['rear','後牆'],['three','三面'],['none','無']].map(([k,l])=>`<button data-hr="${k}" class="hr-btn ${hl===k?'active':''}">${l}</button>`).join(' ')}</div></div>`;
+    }
+    ctxBox.innerHTML = h;
+    const bS=document.getElementById('cSync'); if(bS) bS.onclick=()=>{ const src=p==='innerDoor'?state.materials.innerDoor:state.materials.outerDoor; state.materials.outerDoor=state.materials.innerDoor=src; syncUI(); renderSwatches(); };
+    const bW=document.getElementById('cSwap'); if(bW) bW.onclick=()=>{ const t=state.materials.outerDoor; state.materials.outerDoor=state.materials.innerDoor; state.materials.innerDoor=t; syncUI(); renderSwatches(); };
+    const bD=document.getElementById('cDetail'); if(bD) bD.onclick=()=>{ setDoor(0.45); setView('doorDetail'); panel.classList.remove('open'); };
+    ctxBox.querySelectorAll('.v-btn').forEach(b=>b.onclick=()=>{ const on=b.dataset.v==='1'; if(p==='outerDoor') state.options.outerVision=on; else state.options.innerVision=on; renderCtx(); });
+    ctxBox.querySelectorAll('.m-btn').forEach(b=>b.onclick=()=>{ state.options.mirror=b.dataset.m; renderCtx(); });
+    const bC=document.getElementById('cCorner'); if(bC) bC.onclick=()=>{ state.options.cornerLights=!state.options.cornerLights; renderCtx(); };
+    ctxBox.querySelectorAll('.cs-btn').forEach(b=>b.onclick=()=>{ state.options.ceilingStyle=b.dataset.cs; renderCtx(); });
+    ctxBox.querySelectorAll('.lt-btn').forEach(b=>b.onclick=()=>{ state.options.lightTemp=b.dataset.lt; renderCtx(); });
+    ctxBox.querySelectorAll('.hr-btn').forEach(b=>b.onclick=()=>{ state.options.handrailLayout=b.dataset.hr; renderCtx(); });
+  }
+  function renderSwatches(){
+    const cur=state.materials[state.part], list=state.cat==='all'?MATERIALS:MATERIALS.filter(m=>m.cat===state.cat);
+    swatchGrid.innerHTML = list.map(m => `
+      <button data-mat="${m.id}" class="swatch-card ${m.id===cur?'active':''}">
+        <div class="swatch-img-wrap"><img src="${SWATCH[m.id]}" alt="${m.name}">${m.id===cur?'<span class="swatch-badge">使用中</span>':''}</div>
+        <div class="swatch-name">${m.name}</div>
+        <div class="swatch-en">${m.en}</div>
+      </button>`).join('');
+    swatchGrid.querySelectorAll('.swatch-card').forEach(b => b.onclick = () => applyMat(b.dataset.mat));
+  }
+
+  document.querySelectorAll('.preset-btn').forEach(b => b.onclick = () => applyPreset(b.dataset.preset));
+  document.querySelectorAll('.view-btn').forEach(b => b.onclick = () => setView(b.dataset.view));
+  document.querySelectorAll('.part-btn').forEach(b => b.onclick = () => selectPart(b.dataset.part));
+  document.querySelectorAll('.cat-btn').forEach(b => b.onclick = () => { state.cat=b.dataset.cat; syncUI(); renderSwatches(); });
+  document.getElementById('btnWalkMode').onclick = () => toggleWalkMode();
+  document.getElementById('btnDoorClose').onclick = () => setDoor(0);
+  document.getElementById('btnDoorHalf').onclick  = () => setDoor(0.45);
+  document.getElementById('btnDoorOpen').onclick  = () => setDoor(1);
+  document.getElementById('btnDoorAuto').onclick  = () => { state.doorAuto=!state.doorAuto; syncUI(); };
+  doorSlider.oninput = e => setDoor(Number(e.target.value)/100);
+  document.getElementById('btnPanelToggle').onclick = () => panel.classList.toggle('open');
+  document.getElementById('btnClosePanel').onclick  = () => panel.classList.remove('open');
+
+  const specModal=document.getElementById('specModal'), specList=document.getElementById('specList');
+  document.getElementById('btnSpec').onclick = () => {
+    const rows = [
+      ['參考風格', PRESETS[state.preset].name],
+      ['外門（廳門）', `${MAT_MAP[state.materials.outerDoor].name}（${state.options.outerVision?'視窗玻璃門':'實心門'}）`],
+      ['門框（門套）', MAT_MAP[state.materials.doorFrame].name],
+      ['內門（轎門）', `${MAT_MAP[state.materials.innerDoor].name}（${state.options.innerVision?'視窗玻璃門':'實心門'}）`],
+      ['車廂側牆', MAT_MAP[state.materials.sideWalls].name],
+      ['車廂後牆', MAT_MAP[state.materials.rearWall].name],
+      ['車廂地板', MAT_MAP[state.materials.floor].name],
+      ['天花板', `${MAT_MAP[state.materials.ceiling].name} / ${LIGHT_TEMPS[state.options.lightTemp].label}`],
+      ['扶手與踢腳', MAT_MAP[state.materials.handrail].name],
+      ['操作面板', MAT_MAP[state.materials.cop].name]
+    ];
+    specList.innerHTML = rows.map(([k,v])=>`<div class="spec-row"><span class="spec-k">${k}</span><span class="spec-v">${v}</span></div>`).join('');
+    specModal.classList.add('open');
+  };
+  document.getElementById('btnCloseSpec').onclick = () => specModal.classList.remove('open');
+  specModal.onclick = e => { if(e.target===specModal) specModal.classList.remove('open'); };
+
+  syncUI(); renderCtx(); renderSwatches();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

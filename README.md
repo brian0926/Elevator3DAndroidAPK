@@ -1,12 +1,3 @@
-
-# Elevator3DAndroidAPKplugins {
-    id 'com.android.application' version '8.5.2' apply false
-}
-
-org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-android.useAndroidX=false
-android.nonTransitiveRClass=true
-
 # 3D 電梯材質設定器 — 免裝任何軟體，雲端 1 分鐘自動產出 Android APK
 
 本專案專為**電腦沒有安裝 UE5、Visual Studio 或 Android Studio** 的使用者設計：
@@ -41,22 +32,3 @@ android.nonTransitiveRClass=true
 
 - **360° 展示模式（預設）**：單指拖曳旋轉、雙指縮放、直接點擊 3D 電梯上的外門／內門／牆面／地板即可快速換材質；點右上角 **「換材質」** 開啟完整材質與四大廠預設面板。
 - **第一人稱漫遊模式**：點上方 **「第一人稱漫遊」** 按鈕，左下角會出現**觸控虛擬搖桿**，可從大廳往前走近電梯、按 **「全開」** 走進電梯車廂內，再用右半螢幕拖曳 360° 環視！
-
-pluginManagement {
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
-}
-
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        google()
-        mavenCentral()
-    }
-}
-
-rootProject.name = "Elevator3DStudio"
-include(":app")
